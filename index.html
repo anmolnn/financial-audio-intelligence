@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-8">
+    <div class="max-w-6xl mx-auto">
+        <h1 class="text-3xl font-black mb-8 text-gray-800 uppercase tracking-tight">Financial Audio Intelligence</h1>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="bg-white p-6 rounded-2xl shadow-xl border border-gray-200">
+                <h2 class="font-bold text-gray-400 text-sm uppercase mb-4">Input Transcript</h2>
+                <textarea id="inp" class="w-full h-80 p-4 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-blue-500" placeholder="Paste call text here..."></textarea>
+                <button onclick="run()" id="btn" class="w-full mt-4 bg-black text-white py-4 rounded-xl font-bold hover:bg-gray-800 transition">ANALYZE CONVERSATION</button>
+            </div>
+
+            <div class="space-y-6">
+                <div class="bg-white p-6 rounded-2xl shadow-xl border border-gray-200">
+                    <h2 class="font-bold text-gray-400 text-sm uppercase mb-4">Live Stress Monitor</h2>
+                    <div class="flex items-end gap-4">
+                        <div id="stressVal" class="text-6xl font-black text-gray-900">--</div>
+                        <div id="stressLevel" class="text-xl font-bold mb-2 uppercase">Status: N/A</div>
+                    </div>
+                    <div id="markers" class="mt-4 flex flex-wrap gap-2"></div>
+                </div>
+
+                <div class="bg-blue-900 p-6 rounded-2xl shadow-xl text-white">
+                    <h2 class="font-bold text-blue-300 text-sm uppercase mb-4">Strategic Summary</h2>
+                    <p id="summary" class="text-lg opacity-90">Waiting for data ingestion...</p>
+                    <div class="mt-6">
+                        <h3 class="font-bold text-blue-300 text-sm uppercase mb-2">Next Steps</h3>
+                        <ul id="actions" class="space-y-2 list-disc list-inside opacity-80"></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function run() {
+            const btn = document.getElementById('btn');
+            const text = document.getElementById('inp').value.trim();
+
+            if (!text) { alert("Paste a transcript first."); return; }
+
+            btn.disabled = true;
+            btn.innerText = "ENGINE RUNNING...";
+
+            try {
+                const res = await fetch('/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: text })
+                });
+                const data = await res.json();
+
+                if (data.analysis_status !== "success") {
+                    document.getElementById('summary').innerText =
+                        "Analysis failed: " + (data.failure_reason || "unknown error");
+                    document.getElementById('stressVal').innerText = "--";
+                    document.getElementById('stressLevel').innerText = "Status: N/A";
+                    document.getElementById('actions').innerHTML = "";
+                    document.getElementById('markers').innerHTML = "";
+                    return;
+                }
+
+                // UI UPDATE
+                const stress = data.emotion_and_stress_analysis.stress_score;
+                document.getElementById('stressVal').innerText = stress;
+                document.getElementById('stressLevel').innerText = "Status: " + data.emotion_and_stress_analysis.stress_level;
+                document.getElementById('stressVal').className = stress >= 7 ? "text-6xl font-black text-red-600 animate-bounce" : "text-6xl font-black text-gray-900";
+                
+                document.getElementById('summary').innerText = data.actionable_financial_insights.customer_need_summary;
+                
+                const actList = document.getElementById('actions');
+                actList.innerHTML = "";
+                data.actionable_financial_insights.recommended_next_actions.forEach(a => {
+                    const li = document.createElement('li'); li.innerText = a; actList.appendChild(li);
+                });
+
+                const markList = document.getElementById('markers');
+                markList.innerHTML = "";
+                data.emotion_and_stress_analysis.stress_markers_detected.forEach(m => {
+                    const s = document.createElement('span'); 
+                    s.className = "px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold";
+                    s.innerText = m; markList.appendChild(s);
+                });
+
+            } catch (e) {
+                document.getElementById('summary').innerText =
+                    "Backend unreachable: " + e.message + ". Run: python app.py";
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "ANALYZE CONVERSATION";
+            }
+        }
+    </script>
+</body>
+</html>
