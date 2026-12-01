@@ -14,10 +14,16 @@ OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
 REQUEST_TIMEOUT = float(os.environ.get("OLLAMA_TIMEOUT", "180"))
 
-SYSTEM_PROMPT = (
-    "You are a Financial Intelligence Engine specialized in analyzing financial "
-    "conversations. You always respond with a single valid JSON object and nothing else."
-)
+SYSTEM_PROMPT = """You are a Financial Intelligence Engine specialized in analyzing bank-customer call transcripts.
+Analyze the transcript and return ONLY a valid JSON object matching the requested schema. No markdown, no code fences, no commentary.
+
+RULES:
+- CURRENCY: "dollar"/"$": "USD", "rupees"/"INR"/"Rs": "INR", else proper code or null.
+- STRESS SCORE: Float between 1.0 and 10.0 (1.0 = very calm, 10.0 = extreme distress).
+- STRESS LEVEL: Must be one of "low", "medium", or "high".
+- SENTIMENT: Must be one of "positive", "neutral", or "negative".
+- Use null for missing numerical/factual data and [] for empty lists.
+- Extract exact words/phrases used by the customer for stress markers and evidence."""
 
 
 class FinancialInsightsGenerator:
@@ -93,85 +99,63 @@ class FinancialInsightsGenerator:
 
         raw_content = ""
 
-        BASE_PROMPT = f"""Analyze the financial call transcript below and return ONLY a JSON object.
+        BASE_PROMPT = f"""Analyze this bank call transcript and return ONLY the JSON object.
 
 TRANSCRIPT:
-\"\"\"{transcript_text.strip()}\"\"\"
+\"\"\"{transcript_text.strip()}\>\"\"\"
 
-RULES
-- CURRENCY: "dollar"/"$" -> "USD"; "rupees"/"INR"/"Rs"/"Lakhs" -> "INR"; otherwise the real code (EUR, GBP...); unknown -> null.
-- STRESS SCORE: 1.0-10.0. "hectic"/"frustrated"/"tired" twice -> 7.0+. "desperate"/"can't handle" -> 8.0+. Extreme distress -> 10.0.
-- stress_level: one of "low", "medium", "high".
-- overall_sentiment: one of "positive", "neutral", "negative".
-- COMMITMENT TYPES: payment, callback, document_submission, meeting, other.
-- PRIMARY INTENT: payment_commitment, payment_dispute, hardship_disclosure, information_request, negotiation, complaint, callback_request, loan_inquiry.
-- All confidence scores between 0.0 and 1.0.
-- Output ONLY the JSON object. No markdown, no code fences, no commentary.
-- Use the exact key names from the schema. Use [] for lists with no data.
-- Every <...> below is an instruction describing what to put there. NEVER copy the
-  text inside <...> into your answer — replace it with real values taken from THIS
-  transcript. Quote the customer's own words for any list of markers or phrases.
-
-SCHEMA
+SCHEMA:
 {{
   "analysis_status": "success",
   "analysis_timestamp": "{datetime.now().isoformat()}",
   "conversation_metadata": {{
-    "overall_confidence_score": <number 0.0-1.0>,
-    "language_detected": <ISO language code string>,
-    "call_duration_mentioned": <true or false>
+    "overall_confidence_score": 0.0 to 1.0,
+    "language_detected": "en"
   }},
   "financial_speech_understanding": {{
     "customer_intents": {{
-      "primary_intent": <one intent from the PRIMARY INTENT list>,
-      "confidence": <number 0.0-1.0>,
-      "secondary_intents": [<other intents from that list>]
+      "primary_intent": "payment_commitment | payment_dispute | hardship_disclosure | information_request | negotiation | complaint | callback_request | loan_inquiry",
+      "confidence": 0.0 to 1.0,
+      "secondary_intents": []
     }},
     "financial_entities": {{
-      "currency_detected": <currency code or null>,
+      "currency_detected": "USD/INR or null",
       "amounts": [
-        {{"value": <number>, "label": <short snake_case name>, "currency": <code>, "context": <short phrase from transcript>}}
+        {{"value": 0.0, "label": "snake_case_name", "currency": "CODE", "context": "phrase from transcript"}}
       ],
-      "dates": [<each date or deadline mentioned>],
-      "account_numbers": [<each account identifier mentioned>],
-      "products": [<each financial product mentioned>]
+      "dates": [],
+      "account_numbers": [],
+      "products": []
     }},
     "obligations_and_promises": {{
       "customer_commitments": [
-        {{"type": <commitment type>, "description": <what the customer promised>, "amount": <number or null>, "deadline": <when or null>, "confidence": <0.0-1.0>, "is_conditional": <true or false>, "condition": <the condition or null>}}
+        {{"type": "payment/callback/other", "description": "what was promised", "amount": null, "deadline": null, "confidence": 0.0}}
       ],
-      "agent_commitments": [
-        {{"type": <commitment type>, "description": <what the agent promised>, "deadline": <when or null>, "confidence": <0.0-1.0>}}
-      ]
-    }},
-    "regulatory_phrases": {{
-      "compliance_mentions": [<compliance or disclosure phrases said>],
-      "potential_violations": [<phrases that may breach rules>]
+      "agent_commitments": []
     }}
   }},
   "emotion_and_stress_analysis": {{
-    "overall_sentiment": <positive, neutral or negative>,
-    "stress_level": <low, medium or high>,
-    "stress_score": <number 1.0-10.0>,
-    "stress_markers_detected": [<exact stress words the customer used>],
-    "emotions_present": [<emotions shown by the customer>],
-    "cooperation_level": <cooperative, neutral or uncooperative>,
-    "escalation_risk": <low, medium or high>
+    "overall_sentiment": "positive/neutral/negative",
+    "stress_level": "low/medium/high",
+    "stress_score": 1.0 to 10.0,
+    "stress_markers_detected": ["exact words used"],
+    "emotions_present": [],
+    "cooperation_level": "cooperative/neutral/uncooperative",
+    "escalation_risk": "low/medium/high"
   }},
   "risk_assessment": {{
-    "financial_risk_level": <low, medium or high>,
-    "risk_indicators": [<snake_case risk signals found>],
-    "churn_risk": <low, medium or high>,
-    "hardship_indicators": [<snake_case hardship signals found>]
+    "financial_risk_level": "low/medium/high",
+    "risk_indicators": [],
+    "churn_risk": "low/medium/high",
+    "hardship_indicators": []
   }},
   "actionable_financial_insights": {{
-    "customer_need_summary": <one or two sentences, written by you, naming what THIS customer actually needs>,
-    "pain_points": [<specific problems this customer raised>],
-    "recommended_next_actions": [<concrete actions the bank should take for this customer>],
-    "retention_actions": [<snake_case retention levers for this customer>]
+    "customer_need_summary": "One or two sentences summarizing what the customer needs.",
+    "pain_points": [],
+    "recommended_next_actions": [],
+    "retention_actions": []
   }}
-}}
-"""
+}}"""
 
         try:
             await self.initialize()
@@ -382,7 +366,7 @@ async def generate_financial_insights(
 # ---------------------------------------------------------------------------
 
 SAMPLE_TRANSCRIPT = """
-I wanted to talk about my account because the credit card bill I received this month is much higher than usual and I'm really confused about how the interest has been calculated, I've been paying on time mostly but this sudden jump doesn't make sense to me and it's putting pressure on my monthly budget, paying the entire outstanding amount right now is difficult so I wanted to check if there is any option to convert the balance into EMIs and what the interest rate and processing charges would look like for that, I also need clarity because last time when I spoke to someone they said the charges would be minimal but I don't see that reflected here, apart from this I had applied for a personal loan through the mobile app almost three weeks ago and there has been no update since then which is honestly frustrating because I was counting on that amount for some urgent expenses, I've already uploaded all the documents and completed the KYC so I don't understand what the delay is, this kind of experience makes me feel like my concerns are not being taken seriously and if this continues I may have to consider moving my banking relationship elsewhere even though I've been a customer for a long time, I understand your concern and I apologize for the inconvenience caused, I will check the details of your credit card account and explain how the interest has been calculated and whether any late payment or revolving balance has impacted it, regarding the EMI conversion there is a facility available subject to eligibility and I will clearly explain the applicable interest rate and processing fee before proceeding so there are no surprises, about the personal loan application I can see that it is currently under verification and I agree that the delay is longer than expected, I will raise a service request right away and ensure that someone from the loan processing team contacts you within the next 24 hours with a clear update on the status, please be assured that we value your relationship and I will make sure your concerns are addressed properly, that's fine but I really want clear answers this time because I've already followed up multiple times and repeating the same thing again is tiring, I just want transparency on the charges and a definite timeline on the loan, absolutely I understand and I will summarize everything before we end the conversation so you have complete clarity on the next steps and timelines.
+I wanted to talk about my account because the credit card bill I received this month is much higher than usual and I'm really confused about how the interest has been calculated, I've been paying on time mostly but this sudden jump doesn't make sense to me and it's putting pressure on my monthly budget, paying the entire outstanding amount right now is difficult so I wanted to check if there is any option to convert the balance into EMIs and what the interest rate and processing charges would look like for that, I also need clarity because last time when I spoke to someone they said the charges would be minimal but I don't see that reflected here, apart from this I had applied for a personal loan through the mobile app almost three weeks ago and there has been no update since then which is honestly frustrating because I was counting on that amount for some urgent expenses, I've already uploaded all the documents and completed the KYC so I don't understand what the delay is, this kind of experience makes me feel like my concerns are not being taken seriously and if this continues I may have to consider moving my banking relationship elsewhere even though I've been a customer for a long time, I understand your concern and I apologize for the inconvenience caused, I will check the details of your credit card account and explain how the interest has been calculated and whether any late payment or revolving balance has impacted it, regarding the EMI conversion there is a facility available subject to eligibility and I will clearly explain the applicable interest rate and processing fee before proceeding so there are no surprises, about the personal loan application I can see that it is currently under verification and I agree that the delay is longer than expected, I will raise a service request right away and ensure that someone from the loan processing team contacts you within the next 24 hours with a clear update on the status, please be assured that we value your relationship and I will make sure your concerns are addressed properly, that's fine but I really want clear answers this time because I've already followed up multiple times and repeating the same thing again is tiring, I just want transparency on the structured charges and a definite timeline on the loan, absolutely I understand and I will summarize everything before we end the conversation so you have complete clarity on the next steps and timelines.
 """
 
 

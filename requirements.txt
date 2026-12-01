@@ -2,3 +2,6 @@ fastapi
 uvicorn
 pydantic
 httpx
+speechrecognition
+pydub
+python-multipart
